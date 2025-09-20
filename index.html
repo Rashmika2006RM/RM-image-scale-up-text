@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Image → Text Scanner (OCR) — OCR Scanner</title>
+
+<!-- Tesseract.js from CDN -->
+<script src="https://unpkg.com/tesseract.js@4.1.3/dist/tesseract.min.js"></script>
+
+<style>
+  :root{
+    --bg: #ffffff;
+    --card: #ffffff;
+    --muted: #6b7280;
+    --text: #111827;
+    --accent: #2563eb;
+    --accent-2: #3b82f6;
+    --glass: rgba(0,0,0,0.03);
+    --radius: 12px;
+    --gap:12px;
+    --shadow: 0 6px 20px rgba(16,24,40,0.06);
+    --success: #10b981;
+    --danger: #ef4444;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+  margin: 0;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue";
+  background: url("https://images.pexels.com/photos/1662145/pexels-photo-1662145.jpeg?cs=srgb&dl=pexels-fotios-photos-1662145.jpg&fm=jpg") no-repeat center center fixed;  /* background image */
+  background-size: cover;  /* scale to fill screen */
+  color: #111827;          /* dark text for readability */
+  padding: 28px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+
+
+  .wrap{
+    width:2200px; max-width:100%; display:grid; grid-template-columns:900px 1fr; gap:20px;
+}
+  @media (max-width:980px){ .wrap{grid-template-columns:1fr; padding-bottom:40px} }
+
+  .card{
+    background:var(--card);
+    border-radius:var(--radius);
+    padding:18px;
+    box-shadow:var(--shadow);
+    border: 1px solid #eef2f7;
+  
+  background: rgba(255, 255, 255, 0.9);  /* semi-transparent white */
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  border: 1px solid #e5e7eb;
+  }
+
+  h1{margin:0 0 6px 0; font-size:20px}
+  p.lead{margin:0 0 12px 0; color:var(--muted); font-size:14px}
+
+  /* Uploader */
+  .drop{
+    padding:18px; border-radius:10px; cursor:pointer;
+    border:2px dashed #e6eef8; background: linear-gradient(180deg,#ffffff,#fbfdff);
+    text-align:center; transition:all .15s; color:var(--muted)
+  }
+  .drop.dragover{transform:scale(1.01); border-color: rgba(37,99,235,0.45); box-shadow:0 8px 30px rgba(59,130,246,0.06)}
+
+  .controls{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px}
+  .btn{
+    display:inline-block; padding:9px 12px; border-radius:10px; background:linear-gradient(90deg,var(--accent),var(--accent-2));
+    color:white; text-decoration:none; font-weight:700; cursor:pointer; border: none;
+  }
+  .btn.ghost{background:transparent; color:var(--accent); border:1px solid #dbeafe; font-weight:600}
+  .btn.warn{background:linear-gradient(90deg,#fb923c,#f97316)}
+  .btn.small{padding:6px 8px; font-size:13px}
+
+  label.row{display:flex; gap:8px; align-items:center; margin:8px 0; font-size:14px}
+  select,input[type="file"],input[type="text"]{
+    background:#f8fafc; color:var(--text); border:1px solid #e6eef8; padding:8px; border-radius:8px;
+  }
+
+  .preview-img{width:120px; height:120px; object-fit:cover; border-radius:8px; border:1px solid #eef2f7; display:block}
+
+  .meta{font-size:13px; color:var(--muted); margin-top:8px}
+
+  /* Progress */
+  .progress-wrap{margin-top:12px}
+  .progress{height:10px; background:#f1f5f9; border-radius:999px; overflow:hidden; border:1px solid #eef2f7}
+  .progress > i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--accent),var(--accent-2)); transition:width .2s linear}
+
+  /* Output area */
+  .output {
+    display:flex; flex-direction:column; gap:10px; height:70vh;
+  }
+  .output .toolbar{display:flex; gap:8px; align-items:center}
+  .output textarea{
+    flex:1; width:100%; min-height:200px; resize:vertical; padding:12px; border-radius:10px; border:1px solid #eef2f7;
+    background:#fff; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", monospace; color:var(--text);
+    line-height:1.5; font-size:14px;
+  }
+  .note{font-size:13px; color:var(--muted)}
+  .footer-small{font-size:12px; color:#94a3b8}
+
+  /* badges */
+  .badge{display:inline-block; padding:6px 8px; border-radius:999px; font-size:13px; background:#f1f5f9; color:var(--muted); border:1px solid #eef2f7}
+
+  /* tiny helpers */
+  .row{display:flex; gap:12px; align-items:center}
+  .col{display:flex; flex-direction:column; gap:8px}
+  .center{text-align:center}
+</style>
+</head>
+<body>
+  <div class="wrap" role="main">
+    
+    <!-- LEFT: Uploader & settings -->
+    <section class="card" aria-labelledby="title">
+      <h1 id="title">Image → Text Scanner</h1>
+      <p class="lead">Upload an image or take a photo — the browser will extract text using Tesseract.js. Works fully client-side.</p>
+
+      <div id="uploader" class="drop" tabindex="0" aria-label="Drop image here or click to select">
+        <div style="font-weight:700; color:var(--text)">Drop image here</div>
+        <div style="margin-top:8px" class="meta">PNG, JPEG, WebP — camera capture supported on mobile</div>
+        <div style="margin-top:12px" class="controls center">
+          <button id="fileBtn" class="btn small">Select image</button>
+          <button id="cameraBtn" class="btn ghost small" title="Use camera (if available)">Use Camera</button>
+          <input id="fileInput" type="file" accept="image/*" style="display:none">
+        </div>
+      </div>
+
+      <div style="margin-top:14px" class="row">
+        <div style="min-width:120px">
+          <label class="row"><span style="min-width:90px">Language</span>
+            <select id="langSelect" aria-label="OCR language">
+              <option value="eng" selected>English (eng)</option>
+              <option value="sin">Sinhala (sin) — if available</option>
+              <option value="spa">Spanish (spa)</option>
+              <option value="fra">French (fra)</option>
+              <option value="deu">German (deu)</option>
+            </select>
+          </label>
+        </div>
+
+        <div style="flex:1">
+          <label class="row"><span style="min-width:90px">Mode</span>
+            <select id="psmSelect" aria-label="Page segmentation mode">
+              <option value="3" selected>Auto (3)</option>
+              <option value="6">Assume a single uniform block of text (6)</option>
+              <option value="7">Treat the image as a single text line (7)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="meta" id="fileMeta">No file selected</div>
+
+      <div class="progress-wrap" aria-hidden="false" style="display:none">
+        <div class="meta">OCR progress</div>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="progressBar" style="width:0%"></i></div>
+        <div id="progressText" class="meta">0%</div>
+      </div>
+
+      <div style="margin-top:12px; display:flex; gap:8px; align-items:center">
+        <button id="startBtn" class="btn">Start OCR</button>
+        <button id="clearBtn" class="btn ghost">Clear</button>
+        <div style="margin-left:auto" class="badge" id="statusBadge">Idle</div>
+      </div>
+
+      <div style="margin-top:12px; display:flex; gap:8px; align-items:center">
+        <img id="preview" class="preview-img" alt="preview" src="" style="display:none">
+        <div style="flex:1" class="col">
+          <div class="note" id="imgInfo">No image</div>
+          <div class="footer-small">Tip: rotate scanned photos so text is horizontal for best results.</div>
+        </div>
+      </div>
+
+      <hr style="margin:16px 0; border:0; height:1px; background:#f1f5f9">
+
+      <div class="note">Privacy: images and OCR run entirely in your browser — nothing is uploaded to servers by this page.</div>
+    </section>
+
+    <!-- RIGHT: Output & tools -->
+    <aside class="card" aria-labelledby="outputTitle">
+      <div style="display:flex; gap:12px; align-items:center; justify-content:space-between">
+        <div>
+          <h2 id="outputTitle" style="margin:0; font-size:18px">Extracted Text</h2>
+          <div class="note">Edit, copy, or download the extracted text.</div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center">
+          <button id="copyBtn" class="btn small">Copy</button>
+          <button id="downloadBtn" class="btn small ghost">Download .txt</button>
+        </div>
+      </div>
+
+      <div class="output" style="margin-top:12px">
+        <div class="toolbar" style="justify-content:space-between">
+          <div style="display:flex; gap:8px; align-items:center">
+            <div class="badge" id="timeBadge">—</div>
+            <div class="badge" id="langBadge">eng</div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center">
+            <button id="redoBtn" class="btn small ghost">Redo OCR</button>
+            <button id="downloadAllBtn" class="btn small">Download image + text (zip)</button>
+          </div>
+        </div>
+
+        <textarea id="outputText" placeholder="Extracted text will appear here..." aria-label="Extracted text"></textarea>
+
+        <div style="display:flex; gap:8px; align-items:center; justify-content:space-between">
+          <div class="note" id="stats">Words: 0 • Characters: 0</div>
+          <div>
+            <button id="clearTextBtn" class="btn small ghost">Clear text</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+<script>
+/* OCR Scanner — client-side using Tesseract.js
+   - Single-file app
+   - Features: drag/drop, file select, camera capture (if available),
+     language selection, psm selection, progress, copy/download text.
+   - Runs fully in-browser (no upload).
+*/
+
+const fileBtn = document.getElementById('fileBtn');
+const fileInput = document.getElementById('fileInput');
+const uploader = document.getElementById('uploader');
+const preview = document.getElementById('preview');
+const imgInfo = document.getElementById('imgInfo');
+const fileMeta = document.getElementById('fileMeta');
+const startBtn = document.getElementById('startBtn');
+const clearBtn = document.getElementById('clearBtn');
+const langSelect = document.getElementById('langSelect');
+const psmSelect = document.getElementById('psmSelect');
+const progressWrap = document.querySelector('.progress-wrap');
+const progressBar = document.getElementById('progressBar');
+const progressText = document.getElementById('progressText');
+const statusBadge = document.getElementById('statusBadge');
+const outputText = document.getElementById('outputText');
+const copyBtn = document.getElementById('copyBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+const redoBtn = document.getElementById('redoBtn');
+const clearTextBtn = document.getElementById('clearTextBtn');
+const timeBadge = document.getElementById('timeBadge');
+const langBadge = document.getElementById('langBadge');
+const stats = document.getElementById('stats');
+const downloadAllBtn = document.getElementById('downloadAllBtn');
+const cameraBtn = document.getElementById('cameraBtn');
+
+let currentFile = null;
+let currentBlobURL = null;
+let tessWorker = null;
+let lastOCRTime = null;
+
+// Utility
+function setStatus(text, color){
+  statusBadge.textContent = text;
+}
+function setProgress(p){
+  progressBar.style.width = Math.round(p*100) + '%';
+  progressText.textContent = Math.round(p*100) + '%';
+  progressWrap.style.display = p>0 && p<1 ? 'block' : (p>=1 ? 'none' : (p===0 ? 'none' : 'block'));
+}
+
+// File handling
+fileBtn.addEventListener('click', ()=> fileInput.click());
+fileInput.addEventListener('change', (e)=> {
+  if(e.target.files && e.target.files[0]) handleFile(e.target.files[0]);
+});
+
+// Drag & drop
+['dragenter','dragover'].forEach(ev=>{
+  uploader.addEventListener(ev, e=>{ e.preventDefault(); e.stopPropagation(); uploader.classList.add('dragover'); }, false);
+});
+['dragleave','drop'].forEach(ev=>{
+  uploader.addEventListener(ev, e=>{ e.preventDefault(); e.stopPropagation(); uploader.classList.remove('dragover'); }, false);
+});
+uploader.addEventListener('drop', (e)=> {
+  const dt = e.dataTransfer;
+  if(!dt) return;
+  const f = dt.files && dt.files[0];
+  if(f) handleFile(f);
+});
+uploader.addEventListener('click', ()=> fileInput.click());
+
+// Camera capture (if available)
+cameraBtn.addEventListener('click', async ()=>{
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    alert('Camera capture not supported in this browser.');
+    return;
+  }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    // create video element to capture a frame
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.play();
+    // wait for a frame
+    await new Promise(res => video.onloadedmetadata = res);
+    // draw to canvas
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    // stop tracks
+    stream.getTracks().forEach(t => t.stop());
+    canvas.toBlob(blob => {
+      if(blob) handleFile(new File([blob], 'capture.jpg', {type:'image/jpeg'}));
+    }, 'image/jpeg', 0.95);
+  }catch(err){
+    alert('Could not access camera: ' + err.message);
+  }
+});
+
+// Handle an incoming file (image)
+function handleFile(file){
+  if(!file.type.startsWith('image/')) { alert('Please select an image file.'); return; }
+  currentFile = file;
+  if(currentBlobURL) URL.revokeObjectURL(currentBlobURL);
+  currentBlobURL = URL.createObjectURL(file);
+  preview.src = currentBlobURL;
+  preview.style.display = 'block';
+  fileMeta.textContent = `${file.name} • ${(file.size/1024|0)} KB`;
+  imgInfo.textContent = 'Preview ready';
+  setStatus('Ready');
+  langBadge.textContent = langSelect.value;
+  outputText.value = '';
+  updateStats();
+}
+
+// Start OCR
+startBtn.addEventListener('click', async ()=>{
+  if(!currentFile){ alert('Select an image first.'); return; }
+  // init worker if needed
+  startBtn.disabled = true;
+  setStatus('Initializing…');
+  progressWrap.style.display = 'block';
+  setProgress(0);
+  try{
+    if(!tessWorker){
+      // Use simple Tesseract.recognize API (creates internal worker)
+      // We will use Tesseract.recognize to keep code simple.
+    }
+    const start = Date.now();
+    setStatus('Recognizing…');
+    // Tesseract.recognize accepts a URL, File, or Image element
+    const lang = langSelect.value || 'eng';
+    const psm = psmSelect.value || '3';
+    // We pass config for OEM/PSM
+    const options = {
+      // tessedit_pageseg_mode: psm as integer
+      tessedit_pageseg_mode: psm
+    };
+    // progress handler
+    let lastProg = 0;
+    await Tesseract.recognize(currentBlobURL, lang, {
+      logger: m => {
+        // m: { status, progress, ...}
+        if(m && 'progress' in m){
+          setProgress(m.progress || 0);
+          lastProg = m.progress || 0;
+        }
+        if(m && m.status){
+          setStatus(m.status);
+        }
+      },
+      // pass custom worker params if needed
+      // corePath: '...' // not required
+    }).then(({ data: { text } }) => {
+      outputText.value = text || '';
+      updateStats();
+      const took = ((Date.now() - start)/1000).toFixed(1);
+      lastOCRTime = took;
+      timeBadge.textContent = took + 's';
+      setStatus('Done');
+      setProgress(1);
+    }).catch(err => {
+      console.error(err);
+      alert('OCR failed: ' + err.message);
+      setStatus('Error');
+    });
+  } catch(err){
+    console.error(err);
+    setStatus('Error');
+    alert('OCR error: ' + err.message);
+  } finally {
+    startBtn.disabled = false;
+    // hide progress after a moment
+    setTimeout(()=> setProgress(1), 300);
+  }
+});
+
+// Copy text
+copyBtn.addEventListener('click', async ()=>{
+  const txt = outputText.value;
+  if(!txt) return alert('No text to copy.');
+  try{
+    await navigator.clipboard.writeText(txt);
+    setStatus('Copied');
+    setTimeout(()=> setStatus('Ready'), 1200);
+  }catch(e){
+    alert('Copy failed: ' + e.message);
+  }
+});
+
+// Download text file
+downloadBtn.addEventListener('click', ()=>{
+  const txt = outputText.value;
+  if(!txt) return alert('No text to download.');
+  const blob = new Blob([txt], {type:'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const base = (currentFile && currentFile.name) ? currentFile.name.replace(/\.[^/.]+$/, '') : 'ocr';
+  a.download = base + '.txt';
+  a.click();
+  setTimeout(()=> URL.revokeObjectURL(url), 2000);
+});
+
+// Redo OCR (same as Start but re-run)
+redoBtn.addEventListener('click', ()=> startBtn.click());
+
+// Clear everything
+clearBtn.addEventListener('click', ()=>{
+  currentFile = null;
+  if(currentBlobURL) { URL.revokeObjectURL(currentBlobURL); currentBlobURL = null; }
+  preview.style.display = 'none';
+  preview.src = '';
+  fileMeta.textContent = 'No file selected';
+  imgInfo.textContent = 'No image';
+  outputText.value = '';
+  setStatus('Idle');
+  setProgress(0);
+  timeBadge.textContent = '—';
+  updateStats();
+});
+
+// Clear text
+clearTextBtn.addEventListener('click', ()=>{
+  outputText.value = '';
+  updateStats();
+});
+
+// Update stats
+function updateStats(){
+  const txt = outputText.value || '';
+  const words = txt.trim() ? txt.trim().split(/\s+/).length : 0;
+  const chars = txt.length;
+  stats.textContent = `Words: ${words} • Characters: ${chars}`;
+}
+
+// Update language badge when changed
+langSelect.addEventListener('change', ()=>{
+  langBadge.textContent = langSelect.value;
+});
+
+// Download image + text as zip (optional using JSZip)
+// To keep this file self-contained, we'll create a very small zip using JSZip if the user wants.
+// We'll include a tiny runtime import from CDN on first use.
+downloadAllBtn.addEventListener('click', async ()=>{
+  if(!currentFile && !outputText.value) return alert('No image or text to bundle.');
+  // Load JSZip dynamically
+  if(!window.JSZip){
+    try{
+      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+    }catch(e){
+      alert('Could not load zip library: ' + e.message);
+      return;
+    }
+  }
+  const zip = new JSZip();
+  if(currentFile){
+    // add image as-is
+    zip.file(currentFile.name, currentFile);
+  }
+  if(outputText.value){
+    const base = (currentFile && currentFile.name) ? currentFile.name.replace(/\.[^/.]+$/, '') : 'ocr';
+    zip.file(base + '.txt', outputText.value);
+  }
+  setStatus('Zipping…');
+  zip.generateAsync({ type: "blob" }, (meta) => {
+    setProgress(meta.percent/100);
+  }).then(function(content) {
+    const url = URL.createObjectURL(content);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (currentFile ? currentFile.name.replace(/\.[^/.]+$/, '') : 'ocr') + '-bundle.zip';
+    a.click();
+    setTimeout(()=> URL.revokeObjectURL(url), 2000);
+    setStatus('Ready');
+    setProgress(0);
+  }).catch(err => {
+    alert('Zip failed: ' + err.message);
+    setStatus('Error');
+  });
+});
+
+// small helper to load script dynamically
+function loadScript(src){
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = ()=> resolve(); s.onerror = ()=> reject(new Error('Failed to load ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+// Simple keyboard accessibility
+document.addEventListener('keydown', (e)=> {
+  if(e.key === 'Escape'){ clearBtn.click(); }
+});
+
+// initial state
+setStatus('Idle');
+setProgress(0);
+updateStats();
+
+</script>
+</body>
+</html>
